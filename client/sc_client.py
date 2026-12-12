@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "SCManifest"
-VERSION = "2.1"
+VERSION = "2.2"
 CODE_PREFIX = "SCM1-"
 
 DEFAULTS = {
@@ -37,6 +37,7 @@ DEFAULTS = {
     "hotkey_toggle_frame": "f10",
     "hotkey_quit": "ctrl+shift+q",
     "region": None,
+    "show_frame": False,
 }
 
 
@@ -188,7 +189,8 @@ class App:
         import tkinter as tk
         self.tk, self.cfg = tk, cfg
         self.q = queue.Queue()
-        self.frame_visible = True
+        self.frame_visible = bool(cfg.get("show_frame", False))
+        self.frame_until = 0.0          # rámik sa na chvíľu ukáže po uložení oblasti
         self.panel = None
         self.busy = False
 
@@ -220,7 +222,7 @@ class App:
         c = self.canvas
         c.delete("all")
         region = self.cfg.get("region")
-        if region and self.frame_visible:
+        if region and (self.frame_visible or time.time() < self.frame_until):
             l, t, w, h = region
             c.create_rectangle(l - 3, t - 3, l + w + 3, t + h + 3, outline=self.CYAN, width=2)
             c.create_text(l, t - 10, anchor="sw", fill=self.CYAN, font=("Segoe UI", 9, "bold"),
@@ -273,6 +275,7 @@ class App:
             if w > 50 and h > 50:
                 self.cfg["region"] = [int(l), int(t), int(w), int(h)]
                 save_config(self.cfg)
+                self.frame_until = time.time() + 4
                 self.show([f"Oblasť uložená: {w}×{h}px"], self.GREEN, 3)
             self.redraw()
 
@@ -311,6 +314,8 @@ class App:
             self.root.quit()
         elif cmd == "frame":
             self.frame_visible = not self.frame_visible
+            self.cfg["show_frame"] = self.frame_visible
+            save_config(self.cfg)
         elif cmd == "region":
             self.panel = None
             self.select_region()

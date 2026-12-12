@@ -133,6 +133,11 @@ def parse_contract(items):
     l_by = _find(items, r"contracted\s*by")
     l_details = _find(items, r"^details$")
     l_obj = _find(items, r"primary\s*objectives")
+    # zalozka HISTORY: namiesto Reward/Contracted By je v hlavicke len stitok COMPLETED
+    l_done = _find(items, r"^completed$") if l_reward is None else None
+    if l_done and l_details and l_done[1] >= l_details[1] - 3 * row_tol:
+        l_done = None
+    history = l_done is not None
 
     # --- hlavicka
     reward_raw = _same_row_value(items, l_reward, row_tol)
@@ -140,7 +145,7 @@ def parse_contract(items):
     if reward_raw:
         d = re.sub(r"[^\d]", "", reward_raw)
         reward = int(d) if d else None
-    if reward is None:
+    if reward is None and not history:
         for it in items:
             if re.fullmatch(r"\D{0,2}\d{1,3}(?:[,. ]\d{3})+", it[3]):
                 reward = int(re.sub(r"\D", "", it[3]))
@@ -155,14 +160,15 @@ def parse_contract(items):
 
     # --- nazov kontraktu
     title = None
+    anchor = l_reward or l_done
     if l_details:
         cand = [it for it in items if it[1] < l_details[1] - row_tol and it[0] >= l_details[0] - 40
-                and (not l_reward or it[0] < l_reward[0] - 50)]
-        if l_reward:
-            band = [it for it in cand if it[1] >= l_reward[1] - 2.5 * row_tol]
+                and (not anchor or it[0] < anchor[0] - 50)]
+        if anchor:
+            band = [it for it in cand if it[1] >= anchor[1] - 2.5 * row_tol]
             cand = band or cand
     else:
-        cand = [it for it in items if not l_reward or it[0] < l_reward[0] - 50]
+        cand = [it for it in items if not anchor or it[0] < anchor[0] - 50]
     if cand:
         cand.sort(key=lambda it: (it[1], it[0]))
         title = " ".join(c[3] for c in cand[:2] if abs(c[1] - cand[0][1]) <= 2.5 * row_tol)
@@ -217,11 +223,17 @@ def parse_contract(items):
     done = sum(d["delivered"] for d in scu_drops) if scu_drops else None
     completed = bool(scu_drops) and len(scu_drops) == len(dropoffs) and all(d["delivered"] >= d["scu"] for d in scu_drops)
 
+    if history and scu_drops:
+        for d in scu_drops:          # hotovy kontrakt = vsetko doruceno
+            d["delivered"] = d["scu"]
+        done = total
+        completed = len(scu_drops) == len(dropoffs)
+
     rank = name = None
     if title and " - " in title:
         rank, name = [p.strip() for p in title.split(" - ", 1)]
 
-    if reward is None:
+    if reward is None and not history:
         warnings.append("Nenašla sa odmena.")
     if not dropoffs:
         warnings.append("Nenašli sa žiadne doručenia (Deliver …).")
@@ -232,12 +244,12 @@ def parse_contract(items):
         "time_secs": _duration_secs(time_text),
         "pickups": pickups, "dropoffs": dropoffs, "cargo": cargo,
         "total_scu": total, "delivered_scu": done, "completed": completed,
-        "warnings": warnings,
+        "history": history, "warnings": warnings,
     }
 
 
 def is_sendable(m):
-    return bool(m.get("dropoffs")) and m.get("reward") is not None
+    return bool(m.get("dropoffs")) and (m.get("reward") is not None or bool(m.get("history")))
 
 
 def signature(m):
@@ -253,6 +265,8 @@ def places_key(m):
 
 # --------------------------------------------------------------------------- discord
 def _fmt_money(n, lang):
+    if n is None:
+        return "?"
     s = f"{n:,}"
     return (s.replace(",", " ") if lang == "sk" else s) + " aUEC"
 

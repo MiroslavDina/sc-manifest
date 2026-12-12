@@ -43,6 +43,8 @@ def conn():
     c = sqlite3.connect(DATA_DIR / "users.db")
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    if "data" not in {r[1] for r in c.execute("PRAGMA table_info(manifests)")}:
+        c.execute("ALTER TABLE manifests ADD COLUMN data TEXT")      # migracia: ulozeny prepravny list (JSON)
     return c
 
 
@@ -112,20 +114,26 @@ def manifest_candidates(user_id, sig):
             "SELECT * FROM manifests WHERE user_id=? AND sig=? ORDER BY updated DESC LIMIT 10", (user_id, sig))]
 
 
-def manifest_add(user_id, sig, places, message_id, delivered, total, completed):
+def manifest_add(user_id, sig, places, message_id, delivered, total, completed, data=None):
     now = int(time.time())
     with conn() as c:
-        c.execute("INSERT INTO manifests(user_id,sig,places,message_id,delivered,total,completed,created,updated)"
-                  " VALUES(?,?,?,?,?,?,?,?,?)", (user_id, sig, places, message_id, delivered, total, int(completed), now, now))
+        c.execute("INSERT INTO manifests(user_id,sig,places,message_id,delivered,total,completed,created,updated,data)"
+                  " VALUES(?,?,?,?,?,?,?,?,?,?)", (user_id, sig, places, message_id, delivered, total, int(completed), now, now, data))
         # drzime len poslednych 200 na hraca
         c.execute("DELETE FROM manifests WHERE user_id=? AND id NOT IN "
                   "(SELECT id FROM manifests WHERE user_id=? ORDER BY updated DESC LIMIT 200)", (user_id, user_id))
 
 
-def manifest_update(mid, delivered, completed):
+def manifest_update(mid, delivered, completed, data=None):
     with conn() as c:
-        c.execute("UPDATE manifests SET delivered=?, completed=?, updated=? WHERE id=?",
-                  (delivered, int(completed), int(time.time()), mid))
+        c.execute("UPDATE manifests SET delivered=?, completed=?, updated=?, data=COALESCE(?, data) WHERE id=?",
+                  (delivered, int(completed), int(time.time()), data, mid))
+
+
+def manifest_recent(user_id, limit=20):
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM manifests WHERE user_id=? ORDER BY updated DESC LIMIT ?", (user_id, limit))]
 
 
 def manifest_last(user_id):

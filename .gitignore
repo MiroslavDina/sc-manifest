@@ -10,6 +10,3 @@ client.log
 build/
 dist/
 *.spec
-data/
-data/
-data/

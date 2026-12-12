@@ -89,6 +89,28 @@ def find_previous(u, m):
     return best[1] if best else None
 
 
+def merge_history(u, m):
+    """HISTORY zalozka nema odmenu ani zadavatela: doplnime ich z listu, ktory sme uz posielali.
+    Vrati (m, None) alebo (None, 'unchanged') ak je uz oznaceny ako splneny."""
+    key = scparse.places_key(m)
+    base = None
+    for c in db.manifest_recent(u["id"]):
+        if not c.get("data") or _similar(key, c["places"]) < 0.85:
+            continue
+        if c["completed"]:
+            return None, "unchanged"
+        base = c
+        break
+    if not base:
+        return m, None                     # poslem aspon to, co zo zalozky vidno
+    old = json.loads(base["data"])
+    for d in old["dropoffs"]:
+        if d["scu"] is not None:
+            d["delivered"] = d["scu"]
+    old.update(completed=True, delivered_scu=old.get("total_scu"), availability=None, time_secs=None, history=False)
+    return old, None
+
+
 async def _discord(method, url, **kw):
     async with httpx.AsyncClient(timeout=15) as c:
         return await c.request(method, url, **kw)
@@ -124,10 +146,10 @@ async def publish(u, m):
             message_id = r.json()["id"]
     done = m.get("delivered_scu") or 0
     if prev:
-        db.manifest_update(prev["id"], done, m.get("completed"))
+        db.manifest_update(prev["id"], done, m.get("completed"), json.dumps(m))
     else:
         db.manifest_add(u["id"], scparse.signature(m), scparse.places_key(m), message_id, done,
-                        m.get("total_scu") or 0, m.get("completed"))
+                        m.get("total_scu") or 0, m.get("completed"), json.dumps(m))
     broadcast(u["overlay_token"], card_from_payload(payload))
     return action
 
@@ -159,6 +181,11 @@ async def scan(file: UploadFile = File(...), authorization: str | None = Header(
         m = await asyncio.get_running_loop().run_in_executor(None, _ocr_job, img)
     if not scparse.is_sendable(m):
         return JSONResponse({"ok": False, "warnings": m.get("warnings", [])}, status_code=422)
+    if m.get("history"):
+        m, same = merge_history(u, m)
+        if same:
+            return {"ok": True, "action": "unchanged", "completed": True,
+                    "summary": ["Kontrakt je už označený ako splnený."]}
     action = await publish(u, m)
     return {"ok": True, "action": action, "completed": bool(m.get("completed")),
             "summary": scparse.summary_lines(m, u["language"])}
