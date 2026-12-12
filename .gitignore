@@ -1,0 +1,14 @@
+# secrets and runtime data - never commit
+config.json
+server/data/
+*.db
+.env
+venv/
+__pycache__/
+*.pyc
+client.log
+build/
+dist/
+*.spec
+data/
+data/

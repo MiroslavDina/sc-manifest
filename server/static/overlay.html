@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>SC Manifest overlay</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; }
+  #wrap { position: fixed; display: flex; padding: 32px; }
+  #card { width: 440px; box-sizing: border-box; padding: 14px 18px 12px; color: #e8f6ff;
+          background: rgba(8, 18, 28, 0.90); border: 1px solid #37c8ff; border-left: 5px solid #37c8ff;
+          border-radius: 4px; transform: translateX(var(--from, 40px)); opacity: 0;
+          transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .45s; transform-origin: var(--origin, top right); }
+  #card.show { transform: none; opacity: 1; }
+  h1 { margin: 0 0 10px; font-size: 18px; font-weight: 600; color: #7fdcff; letter-spacing: .3px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  .f.wide { grid-column: 1 / -1; }
+  .n { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: #7aa6bd; margin-bottom: 2px; }
+  .v { font-size: 16px; line-height: 1.3; }
+  .foot { margin-top: 10px; font-size: 11px; color: #6b8797; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="card"><h1></h1><div class="grid"></div><div class="foot"></div></div></div>
+<script>
+(function () {
+  var token = location.pathname.split("/").filter(Boolean).pop();
+  var p = new URLSearchParams(location.search);
+  var seconds = parseFloat(p.get("seconds") || "20");
+  var scale = parseFloat(p.get("scale") || "1");
+  var pos = (p.get("pos") || "tr").toLowerCase();
+  var wrap = document.getElementById("wrap"), card = document.getElementById("card"), timer = null;
+
+  wrap.style.transform = "scale(" + scale + ")";
+  var right = pos.indexOf("r") > -1, bottom = pos.indexOf("b") > -1;
+  wrap.style[right ? "right" : "left"] = "0";
+  wrap.style[bottom ? "bottom" : "top"] = "0";
+  wrap.style.transformOrigin = (bottom ? "bottom " : "top ") + (right ? "right" : "left");
+  card.style.setProperty("--from", right ? "60px" : "-60px");
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function render(ev) {
+    card.querySelector("h1").textContent = ev.title;
+    var grid = card.querySelector(".grid");
+    grid.textContent = "";
+    var ordered = ev.fields.filter(function (f) { return f.inline; })
+      .concat(ev.fields.filter(function (f) { return !f.inline; }));
+    ordered.forEach(function (f) {
+      var box = el("div", "f" + (f.inline ? "" : " wide"));
+      box.appendChild(el("div", "n", f.name));
+      var v = el("div", "v");
+      f.lines.forEach(function (line, i) {
+        if (i) v.appendChild(document.createElement("br"));
+        v.appendChild(document.createTextNode(line));
+      });
+      box.appendChild(v);
+      grid.appendChild(box);
+    });
+    card.querySelector(".foot").textContent = ev.footer;
+    card.style.borderColor = ev.color;
+    card.style.borderLeftColor = ev.color;
+    card.querySelector("h1").style.color = ev.color;
+    card.classList.add("show");
+    clearTimeout(timer);
+    if (seconds > 0) timer = setTimeout(function () { card.classList.remove("show"); }, seconds * 1000);
+  }
+
+  var es = new EventSource("/events/" + encodeURIComponent(token));
+  es.onmessage = function (m) {
+    try { var ev = JSON.parse(m.data); if (ev.type === "manifest") render(ev); } catch (e) {}
+  };
+})();
+</script>
+</body>
+</html>

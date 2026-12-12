@@ -1,0 +1,40 @@
+name: Build Windows client
+
+on:
+  push:
+    tags: ["v*"]          # git tag v2.1.0 && git push --tags  -> builds and publishes a Release
+  workflow_dispatch:      # or run manually from the Actions tab (artifact only)
+
+permissions:
+  contents: write         # needed to create the Release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: client/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r client/requirements.txt pyinstaller
+
+      - name: Build SCManifest.exe
+        run: pyinstaller --onefile --windowed --name SCManifest client/sc_client.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: SCManifest
+          path: dist/SCManifest.exe
+
+      - name: Publish Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/SCManifest.exe --title "SC Manifest ${{ github.ref_name }}" --generate-notes
