@@ -1,6 +1,9 @@
 """Cítanie kontraktu zo Star Citizen (OCR + parser) a stavba Discord správy."""
+import ctypes
+import gc
 import hashlib
 import json
+import os
 import re
 import statistics
 import threading
@@ -44,11 +47,32 @@ TEXT = {
 # --------------------------------------------------------------------------- OCR
 _ocr_engine = None
 _ocr_lock = threading.Lock()
+_ocr_last = 0.0
+OCR_IDLE_SECS = int(os.environ.get("SC_OCR_IDLE_SECS", "90"))   # po tomto case bez skenu uvolni model z RAM
+
+
+def _release_memory():
+    gc.collect()
+    try:                                  # vrati uvolnenu pamat operacnemu systemu (glibc)
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def unload_if_idle():
+    """Vola sa periodicky zo servera; model OCR (~300 MB) drzi v RAM len pocas aktivneho hrania."""
+    global _ocr_engine
+    with _ocr_lock:
+        if _ocr_engine is not None and time.time() - _ocr_last > OCR_IDLE_SECS:
+            _ocr_engine = None
+            _release_memory()
+            return True
+    return False
 
 
 def ocr_items(img, upscale=2.0):
     """Vrati zoznam (x, y, h, text) pre kazdy rozpoznany riadok."""
-    global _ocr_engine
+    global _ocr_engine, _ocr_last
     import numpy as np
     from PIL import Image
 
@@ -60,6 +84,8 @@ def ocr_items(img, upscale=2.0):
             img = img.resize((int(img.width * upscale), int(img.height * upscale)), Image.LANCZOS)
         arr = np.array(img.convert("RGB"))[:, :, ::-1]  # RGB -> BGR
         result, _ = _ocr_engine(arr)
+        del arr
+        _ocr_last = time.time()
     items = []
     for box, text, _conf in result or []:
         h = box[3][1] - box[0][1]

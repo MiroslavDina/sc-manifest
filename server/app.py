@@ -27,6 +27,18 @@ MAX_PIXELS = 12_000_000
 MIN_SCAN_INTERVAL = 1.5
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.on_event("startup")
+async def _ocr_janitor():
+    """Kazdych 30 s skontroluje, ci OCR model nestoji nevyuzity, a uvolni ho z pamate."""
+    async def loop():
+        while True:
+            await asyncio.sleep(30)
+            if await asyncio.get_running_loop().run_in_executor(None, scparse.unload_if_idle):
+                log.info("OCR model uvolneny z pamate (necinnost)")
+    asyncio.create_task(loop())
+
 last_scan = {}        # user_id -> ts
 subs = {}             # overlay_token -> set[asyncio.Queue]
 ocr_sem = asyncio.Semaphore(1)   # slabý server: jedno OCR naraz
